@@ -36,7 +36,7 @@ https://www.tiktok.com/v2/auth/authorize/
 
 The query string is `application/x-www-form-urlencoded` and includes:
 
-- `client_key` = `awmutl3stcfre1hh` (public client key)
+- `client_key` = `awmutl3stcfre1hh` (public production key). Open `tiktok.html?env=sandbox` to use the public sandbox key `sbawi8pbim5nlt2tn1` instead. The page shows a Sandbox mode label in that case. The chosen environment is saved in `sessionStorage` under `whythough_tiktok_oauth_env`, and the callback page shows that environment and its public client key.
 - `response_type` = `code`
 - `scope` = `user.info.basic,video.upload,video.publish`
 - `redirect_uri` = the redirect URI above
@@ -44,7 +44,7 @@ The query string is `application/x-www-form-urlencoded` and includes:
 - `code_challenge` = lowercase hex SHA-256 of the code verifier
 - `code_challenge_method` = `S256`
 
-TikTok's Login Kit for Web requires `client_key`, `response_type`, `scope`, `redirect_uri`, and `state`. PKCE is included because Muse Uploader keeps the verifier on the owner's machine. TikTok's `S256` is the hex SHA-256 of the verifier, not the base64url form from RFC 7636. The verifier is 64 characters from the unreserved set, created with Web Crypto (`crypto.getRandomValues` and `crypto.subtle.digest`), and saved in `sessionStorage` under `whythough_tiktok_code_verifier`. State is saved under `whythough_tiktok_oauth_state`.
+TikTok's Login Kit for Web requires `client_key`, `response_type`, `scope`, `redirect_uri`, and `state`. PKCE is included because Muse Uploader keeps the verifier on the owner's machine. TikTok's `S256` is the hex SHA-256 of the verifier, not the base64url form from RFC 7636. The verifier is 64 characters from the unreserved set, created with Web Crypto (`crypto.getRandomValues` and `crypto.subtle.digest`), and saved in `sessionStorage` under `whythough_tiktok_code_verifier`. State is saved under `whythough_tiktok_oauth_state`. Sandbox review demos use the same redirect URI, scopes, and PKCE, and only the public client key changes.
 
 `callback.html` compares the returned `state` with the saved value. On a match it shows the authorization code and the code verifier, with the line "Connected to TikTok, return to Muse Uploader to finish." The owner's local script uses those two values to exchange the code for a token. If TikTok sends `error` and `error_description`, those are shown instead. A state mismatch hides the code.
 
