@@ -35,19 +35,20 @@
 
       <main id="content">
         <p class="kicker">Muse Uploader · Login Kit for Web</p>
+        <p class="sandbox-label" id="sandbox-label" hidden>Sandbox mode</p>
         <h1>Log in with TikTok</h1>
         <p>This page starts TikTok Login Kit for the Why Though History app Muse Uploader. It is the sign-in step the channel owner uses before publishing a finished video to our own TikTok account. It is not a login for viewers, and it does not create an account on this website.</p>
 
         <section class="panel">
           <h2>What will happen</h2>
           <ol class="steps">
-            <li>The button creates a random <code>state</code> value and a PKCE code verifier with Web Crypto, then saves both in this tab's session storage.</li>
+            <li>The button creates a random <code>state</code> value and a PKCE code verifier with Web Crypto, then saves both in this tab's session storage, along with whether this login is production or sandbox.</li>
             <li>Your browser goes to TikTok's authorization page at <code>https://www.tiktok.com/<wbr>v2/<wbr>auth/<wbr>authorize/</code>.</li>
             <li>TikTok asks the account owner to log in, if needed, and to approve Muse Uploader. The request asks for <code>user.info.basic</code> (open id, display name, and avatar), <code>video.upload</code>, and <code>video.publish</code>.</li>
             <li>After you choose, TikTok sends this tab back to the <a href="callback.html">callback page</a>. If you approve, that page checks the state value and shows a one-time authorization code plus the code verifier.</li>
             <li>The owner copies both into Muse Uploader on their own computer. That local script finishes the login and can then publish our videos with the Content Posting API.</li>
           </ol>
-          <p>Stay in this tab. The saved state only exists here, so a different tab cannot complete the check. The client secret is not on this website. The public client key used for this app is <code>awmutl3stcfre1hh</code>.</p>
+          <p>Stay in this tab. The saved state only exists here, so a different tab cannot complete the check. The client secret is not on this website. The public client key for this login is <code id="client-key">awmutl3stcfre1hh</code>.</p>
           <p>TikTok's redirect URI for this app, which must match the app settings exactly:</p>
           <code class="uri">https://umairkhan125.github.io/<wbr>whythoughhistory-site/<wbr>callback.html</code>
           <div class="actions">

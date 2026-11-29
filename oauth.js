@@ -13,15 +13,22 @@
  * The verifier and the state are random, created with Web Crypto,
  * and kept in sessionStorage for this tab only.
  *
- * The client secret is not used here and must not be added.
+ * client_key is the public production key unless the login page is
+ * opened with ?env=sandbox, which selects the public sandbox key.
+ * The chosen environment is saved in sessionStorage with the state
+ * and code verifier. The client secret is not used here and must
+ * not be added.
  */
 (function (root) {
-  var CLIENT_KEY = "awmutl3stcfre1hh";
+  var PRODUCTION_CLIENT_KEY = "awmutl3stcfre1hh";
+  var SANDBOX_CLIENT_KEY = "sbawi8pbim5nlt2tn1";
+  var CLIENT_KEY = PRODUCTION_CLIENT_KEY;
   var REDIRECT_URI = "https://umairkhan125.github.io/whythoughhistory-site/callback.html";
   var SCOPE = "user.info.basic,video.upload,video.publish";
   var AUTHORIZE_ENDPOINT = "https://www.tiktok.com/v2/auth/authorize/";
   var STATE_KEY = "whythough_tiktok_oauth_state";
   var VERIFIER_KEY = "whythough_tiktok_code_verifier";
+  var ENV_KEY = "whythough_tiktok_oauth_env";
   var VERIFIER_LENGTH = 64;
   var STATE_LENGTH = 32;
   var UNRESERVED = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
@@ -53,9 +60,27 @@
     });
   }
 
-  function buildAuthorizeUrl(state, codeChallenge) {
+  function resolveEnv(search) {
+    var query = typeof search === "string" ? search : "";
+    var params = new URLSearchParams(query.charAt(0) === "?" ? query.slice(1) : query);
+    return params.get("env") === "sandbox" ? "sandbox" : "production";
+  }
+
+  function clientKeyForEnv(env) {
+    return env === "sandbox" ? SANDBOX_CLIENT_KEY : PRODUCTION_CLIENT_KEY;
+  }
+
+  function readStoredEnv(storage) {
+    var env = storage.getItem(ENV_KEY);
+    if (env !== "sandbox" && env !== "production") {
+      return { env: "", clientKey: "" };
+    }
+    return { env: env, clientKey: clientKeyForEnv(env) };
+  }
+
+  function buildAuthorizeUrl(state, codeChallenge, clientKey) {
     var params = new URLSearchParams();
-    params.set("client_key", CLIENT_KEY);
+    params.set("client_key", clientKey || PRODUCTION_CLIENT_KEY);
     params.set("response_type", "code");
     params.set("scope", SCOPE);
     params.set("redirect_uri", REDIRECT_URI);
@@ -65,15 +90,19 @@
     return AUTHORIZE_ENDPOINT + "?" + params.toString();
   }
 
-  function createAuthorizeRequest() {
+  function createAuthorizeRequest(search) {
+    var env = resolveEnv(search);
+    var clientKey = clientKeyForEnv(env);
     var state = randomUnreserved(STATE_LENGTH);
     var codeVerifier = randomUnreserved(VERIFIER_LENGTH);
     return sha256Hex(codeVerifier).then(function (codeChallenge) {
       return {
-        url: buildAuthorizeUrl(state, codeChallenge),
+        url: buildAuthorizeUrl(state, codeChallenge, clientKey),
         state: state,
         codeVerifier: codeVerifier,
-        codeChallenge: codeChallenge
+        codeChallenge: codeChallenge,
+        env: env,
+        clientKey: clientKey
       };
     });
   }
@@ -101,28 +130,33 @@
     var scopes = params.get("scopes");
     var storedState = storage.getItem(STATE_KEY);
     var codeVerifier = storage.getItem(VERIFIER_KEY);
+    var storedEnv = readStoredEnv(storage);
 
     if (error) {
       return {
         status: "error",
         error: error,
-        errorDescription: errorDescription || ""
+        errorDescription: errorDescription || "",
+        env: storedEnv.env,
+        clientKey: storedEnv.clientKey
       };
     }
 
     if (!code && !state) {
-      return { status: "idle" };
+      return { status: "idle", env: storedEnv.env, clientKey: storedEnv.clientKey };
     }
 
     if (!storedState || !state || !safeEqual(storedState, state)) {
-      return { status: "state_mismatch" };
+      return { status: "state_mismatch", env: storedEnv.env, clientKey: storedEnv.clientKey };
     }
 
     if (!code) {
       return {
         status: "error",
         error: "missing_code",
-        errorDescription: "TikTok did not return an authorization code."
+        errorDescription: "TikTok did not return an authorization code.",
+        env: storedEnv.env,
+        clientKey: storedEnv.clientKey
       };
     }
 
@@ -131,16 +165,26 @@
       code: code,
       codeVerifier: codeVerifier || "",
       verifierMissing: !codeVerifier,
-      scopes: scopes || ""
+      scopes: scopes || "",
+      env: storedEnv.env,
+      clientKey: storedEnv.clientKey
     };
   }
 
-  function beginLogin() {
-    return createAuthorizeRequest().then(function (request) {
+  function beginLogin(search) {
+    var source = typeof search === "string"
+      ? search
+      : (typeof window !== "undefined" ? window.location.search : "");
+    return createAuthorizeRequest(source).then(function (request) {
       sessionStorage.setItem(STATE_KEY, request.state);
       sessionStorage.setItem(VERIFIER_KEY, request.codeVerifier);
+      sessionStorage.setItem(ENV_KEY, request.env);
       return request.url;
     });
+  }
+
+  function loginPageHref(env) {
+    return env === "sandbox" ? "tiktok.html?env=sandbox" : "tiktok.html";
   }
 
   function el(tag, className, text) {
@@ -203,6 +247,17 @@
     return wrap;
   }
 
+  function appendEnvNote(root, result) {
+    if (!result.clientKey) {
+      return;
+    }
+    var note = el("p", "env-note");
+    var name = result.env === "sandbox" ? "Sandbox" : "Production";
+    note.appendChild(el("strong", null, name));
+    note.appendChild(document.createTextNode(" · client key " + result.clientKey));
+    root.appendChild(note);
+  }
+
   function renderCallback(root) {
     var result = interpretCallback(window.location.search, sessionStorage);
     root.textContent = "";
@@ -210,8 +265,9 @@
     if (result.status === "idle") {
       root.appendChild(el("h1", null, "Waiting for TikTok"));
       root.appendChild(el("p", null, "This is the Login Kit redirect page. Nothing has come back from TikTok yet. Start from the TikTok login page and stay in this tab."));
+      appendEnvNote(root, result);
       var link = el("a", "button primary", "Go to TikTok login");
-      link.href = "tiktok.html";
+      link.href = loginPageHref(result.env);
       root.appendChild(link);
       return;
     }
@@ -229,8 +285,9 @@
         errorDetail.appendChild(document.createTextNode(result.errorDescription));
         root.appendChild(errorDetail);
       }
+      appendEnvNote(root, result);
       var retry = el("a", "button", "Try the TikTok login again");
-      retry.href = "tiktok.html";
+      retry.href = loginPageHref(result.env);
       root.appendChild(retry);
       return;
     }
@@ -238,13 +295,15 @@
     if (result.status === "state_mismatch") {
       root.appendChild(el("h1", null, "Could not verify this login"));
       root.appendChild(el("p", null, "The state value sent back by TikTok does not match the value saved in this browser tab. The authorization code is hidden so it cannot be mixed up with a different login attempt. Go back to the TikTok login page and start again in this same tab."));
+      appendEnvNote(root, result);
       var again = el("a", "button", "Back to TikTok login");
-      again.href = "tiktok.html";
+      again.href = loginPageHref(result.env);
       root.appendChild(again);
       return;
     }
 
     root.appendChild(el("h1", null, "Connected to TikTok, return to Muse Uploader to finish."));
+    appendEnvNote(root, result);
     root.appendChild(el("p", null, "Copy the authorization code and the code verifier into Muse Uploader on the owner's computer. The local script uses both to finish Login Kit and publish our own videos. This website does not exchange the code and does not hold the client secret."));
 
     if (result.verifierMissing) {
@@ -268,6 +327,15 @@
     var button = document.getElementById("login-tiktok");
     if (!button) {
       return;
+    }
+    var env = resolveEnv(window.location.search);
+    var sandboxLabel = document.getElementById("sandbox-label");
+    if (sandboxLabel) {
+      sandboxLabel.hidden = env !== "sandbox";
+    }
+    var keyNode = document.getElementById("client-key");
+    if (keyNode) {
+      keyNode.textContent = clientKeyForEnv(env);
     }
     var status = document.getElementById("login-status");
     button.addEventListener("click", function () {
@@ -298,11 +366,16 @@
 
   var api = {
     CLIENT_KEY: CLIENT_KEY,
+    PRODUCTION_CLIENT_KEY: PRODUCTION_CLIENT_KEY,
+    SANDBOX_CLIENT_KEY: SANDBOX_CLIENT_KEY,
     REDIRECT_URI: REDIRECT_URI,
     SCOPE: SCOPE,
     AUTHORIZE_ENDPOINT: AUTHORIZE_ENDPOINT,
     STATE_KEY: STATE_KEY,
     VERIFIER_KEY: VERIFIER_KEY,
+    ENV_KEY: ENV_KEY,
+    resolveEnv: resolveEnv,
+    clientKeyForEnv: clientKeyForEnv,
     randomUnreserved: randomUnreserved,
     sha256Hex: sha256Hex,
     buildAuthorizeUrl: buildAuthorizeUrl,
